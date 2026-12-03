@@ -46,6 +46,7 @@ def _parse_db_url(url: Any) -> dict[str, Any]:
 
 INSTALLED_APPS = [
     "django.contrib.staticfiles",
+    "corsheaders",
     "rest_framework",
     "drf_spectacular",
     "apps.core.apps.CoreConfig",
@@ -56,8 +57,22 @@ INSTALLED_APPS = [
 MIDDLEWARE = [
     "sme_sidecar_sdk.integrations.django.ObservabilityMiddleware",
     "django.middleware.security.SecurityMiddleware",
+    "django.middleware.gzip.GZipMiddleware",
+    "corsheaders.middleware.CorsMiddleware",
     "django.middleware.common.CommonMiddleware",
 ]
+
+CORS_ALLOWED_ORIGINS = [
+    origin.strip()
+    for origin in os.environ.get(
+        "CORS_ALLOWED_ORIGINS", "http://localhost:3000"
+    ).split(",")
+    if origin.strip()
+]
+CORS_ALLOW_CREDENTIALS = os.environ.get(
+    "CORS_ALLOW_CREDENTIALS", "True"
+).lower() in ("true", "1")
+CORS_EXPOSE_HEADERS = ["Content-Disposition", "X-Mensagem"]
 
 ROOT_URLCONF = "config.urls"
 TEMPLATES = [
@@ -93,6 +108,9 @@ CACHE_ULTIMA_ATUALIZACAO_TTL = int(
 CACHE_ABRANGENCIA_TTL = int(os.environ.get("CACHE_ABRANGENCIA_TTL", "300"))
 CACHE_LOCK_TTL = int(os.environ.get("CACHE_LOCK_TTL", "30"))
 CACHE_LOCK_WAIT_TIMEOUT = float(os.environ.get("CACHE_LOCK_WAIT_TIMEOUT", "2"))
+CACHE_BOLETIM_LOCK_WAIT_TIMEOUT = float(
+    os.environ.get("CACHE_BOLETIM_LOCK_WAIT_TIMEOUT", "20")
+)
 CACHES = {
     "default": {
         "BACKEND": "django.core.cache.backends.dummy.DummyCache",
@@ -131,6 +149,9 @@ BEARER_TOKEN_ALGORITHMS = [
 ]
 
 REST_FRAMEWORK = {
+    "DEFAULT_RENDERER_CLASSES": [
+        "apps.core.renderers.OrjsonRenderer",
+    ],
     "EXCEPTION_HANDLER": "apps.core.exceptions.exception_handler",
     "DEFAULT_PERMISSION_CLASSES": [
         "rest_framework.permissions.IsAuthenticated",

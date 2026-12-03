@@ -105,6 +105,32 @@ class BoletimCacheRepository:
             ttl=settings.CACHE_BOLETIM_TTL,
         )
 
+    @staticmethod
+    def gerar_chave_exibicao(
+        chave_consulta: str,
+        boletins_por_pagina: int,
+    ) -> str:
+        """Gera a chave do contexto de exibição por consulta e layout."""
+        resumo = chave_consulta.rsplit(":", 1)[-1]
+        return f"boletim:exibicao:{resumo}:{boletins_por_pagina}"
+
+    def obter_exibicao(self, chave: str) -> dict[str, object] | None:
+        """Busca um contexto de exibição previamente preparado."""
+        resultado = self._cache_repository.obter(chave)
+        return resultado if isinstance(resultado, dict) else None
+
+    def armazenar_exibicao(
+        self,
+        chave: str,
+        contexto: dict[str, object],
+    ) -> None:
+        """Armazena o contexto pelo mesmo TTL dos dados consolidados."""
+        self._cache_repository.armazenar(
+            chave,
+            contexto,
+            ttl=settings.CACHE_BOLETIM_TTL,
+        )
+
     def armazenar_ultima_atualizacao(
         self,
         chave: str,
@@ -123,6 +149,6 @@ class BoletimCacheRepository:
         with self._cache_repository.bloquear(
             chave,
             ttl=settings.CACHE_LOCK_TTL,
-            espera=settings.CACHE_LOCK_WAIT_TIMEOUT,
+            espera=settings.CACHE_BOLETIM_LOCK_WAIT_TIMEOUT,
         ) as adquirido:
             yield adquirido

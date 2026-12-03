@@ -1,7 +1,7 @@
 """Testes dos serviços de boletim."""
 
 from datetime import UTC, datetime
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, call
 
 from django.test import SimpleTestCase
 
@@ -13,6 +13,78 @@ from apps.boletim.services import BoletimService
 
 class TestBoletimService(SimpleTestCase):
     """Valida a orquestração das consultas de boletim."""
+
+    def test_retorna_contexto_de_exibicao_do_cache(self) -> None:
+        """Evita reconstruir o layout quando o contexto já está pronto."""
+        repository = MagicMock()
+        cache_repository = MagicMock()
+        cache_repository.gerar_chave.return_value = "consulta"
+        cache_repository.gerar_chave_exibicao.side_effect = (
+            lambda _, layout: f"contexto-{layout}"
+        )
+        esperado = {"paginas": [], "total_paginas": 0}
+        cache_repository.obter_exibicao.return_value = esperado
+
+        resultado = self._obter_contexto(repository, cache_repository)
+
+        self.assertEqual(resultado, esperado)
+        repository.listar_boletins.assert_not_called()
+        cache_repository.armazenar_exibicao.assert_not_called()
+
+    def test_monta_e_armazena_contexto_de_exibicao(self) -> None:
+        """Prepara o layout uma vez quando o cache do contexto está vazio."""
+        repository = MagicMock()
+        repository.listar_boletins.return_value = [
+            self._registro(modalidade=5, bimestre=1)
+        ]
+        cache_repository = MagicMock()
+        cache_repository.gerar_chave.return_value = "consulta"
+        cache_repository.gerar_chave_exibicao.side_effect = (
+            lambda _, layout: f"contexto-{layout}"
+        )
+        cache_repository.obter_exibicao.return_value = None
+        cache_repository.obter.return_value = None
+        cache_repository.bloquear.return_value.__enter__.return_value = True
+
+        resultado = self._obter_contexto(repository, cache_repository)
+
+        self.assertIsNotNone(resultado)
+        assert resultado is not None
+        self.assertEqual(resultado["total_paginas"], 1)
+        self.assertEqual(
+            [
+                item.args[0]
+                for item in cache_repository.armazenar_exibicao.call_args_list
+            ],
+            ["contexto-1", "contexto-2", "contexto-6"],
+        )
+        cache_repository.armazenar.assert_not_called()
+        cache_repository.bloquear.assert_called_once_with("consulta")
+        self.assertEqual(
+            cache_repository.gerar_chave_exibicao.call_args_list,
+            [
+                call("consulta", 1),
+                call("consulta", 1),
+                call("consulta", 2),
+                call("consulta", 6),
+            ],
+        )
+
+    def test_nao_armazena_contexto_sem_boletins(self) -> None:
+        """Preserva a resposta vazia sem criar entrada de contexto."""
+        repository = MagicMock()
+        repository.listar_boletins.return_value = []
+        cache_repository = MagicMock()
+        cache_repository.gerar_chave.return_value = "consulta"
+        cache_repository.gerar_chave_exibicao.return_value = "contexto"
+        cache_repository.obter_exibicao.return_value = None
+        cache_repository.obter.return_value = None
+        cache_repository.bloquear.return_value.__enter__.return_value = True
+
+        resultado = self._obter_contexto(repository, cache_repository)
+
+        self.assertIsNone(resultado)
+        cache_repository.armazenar_exibicao.assert_not_called()
 
     def test_obtem_ultima_atualizacao_sem_filtros(self) -> None:
         """Consulta a atualização global quando nenhum filtro é informado."""
@@ -571,6 +643,25 @@ class TestBoletimService(SimpleTestCase):
             alunos_codigo=[123],
             bimestre=bimestre,
         )[0]
+
+    @staticmethod
+    def _obter_contexto(
+        repository: MagicMock,
+        cache_repository: MagicMock,
+    ) -> dict[str, object] | None:
+        """Executa a montagem do contexto com os filtros padrão."""
+        return BoletimService(
+            repository,
+            cache_repository,
+        ).obter_contexto_exibicao(
+            ano_letivo=2026,
+            dre_codigo="1",
+            ue_codigo="2",
+            semestre=0,
+            modalidade=5,
+            alunos_codigo=[],
+            boletins_por_pagina=1,
+        )
 
     @staticmethod
     def _registro(modalidade: int, bimestre: int) -> Boletim:
